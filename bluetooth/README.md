@@ -1,6 +1,6 @@
 # To search for and record signals
 
-run `python3 ble_detection.py`
+run `python3 live_record_once.py`
 
 # To run all tests, using recorded signal, no radio needed
 
