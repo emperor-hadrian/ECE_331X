@@ -29,8 +29,33 @@ def bytes_to_int(bytes_):
 		sum += (byte_ & 0xFF) << (byte_i * 8)
 	return sum
 
+# Implemented as a class to save the state when called multiple times
 # https://github.com/tapeout/ble-baseband/blob/master/doc/whitening.md
 # https://www.rfwireless-world.com/articles/bluetooth-physical-layer-header-data-payload-processing
+class WhiteningFilter:
+	def __init__(self, channel_i: int):
+		self.n = 1 + sum([(((channel_i >> (5-n)) & 1) << (n+1)) for n in range(6)])
+	def process_bits(self, bits):
+		out = []
+		for bit in bits:
+			bit_intified = int(bit) & 1
+			out.append((bit_intified ^ ((self.n >> 6) & 1)) == 1)
+			self.shift()
+		return out
+	# Little-endian
+	def shift(self):
+		old_bit_6 = (self.n >> 6) & 1
+		self.n = self.n << 1
+		# Set LSB
+		self.n += old_bit_6
+		# Set bit 4 (XOR with old_bit_6)
+		new_bit_4 = ((self.n >> 4) & 1) ^ old_bit_6
+		self.n = (self.n & 0b1101111) | (new_bit_4 << 4)
+
+# https://stackoverflow.com/questions/47839469/crc-bluetooth-low-energy-4-2
+def crc():
+	return 0# TODO
+
 class WhiteningFilter:
 	def __init__(self, channel_i: int):
 		self.n = 1 + sum([(((channel_i >> (5-n)) & 1) << (n+1)) for n in range(6)])
@@ -120,8 +145,7 @@ def decode_ble_packet(bits, channel_i):
 	whitener = WhiteningFilter(channel_i)
 	pdu_and_crc_bits_dewhitened = whitener.process_bits(pdu_and_crc_bits)
 	pdu_and_crc_bytes = [bits_to_int(pdu_and_crc_bits_dewhitened[i*8:(i+1)*8]) for i in range(len_pdu_and_crc_bytes)]
-	print(f"pdu_and_crc_bytes: {' '.join([hex(n) for n in pdu_and_crc_bytes])}")
-	print(f"pdu_and_crc_bytes (String): {''.join([chr(n) for n in pdu_and_crc_bytes])}")
+	extra_info["pdu_and_crc_bytes"] = pdu_and_crc_bytes
 	# Next is the BLE Advertising channel PDU (protocal data unit)
 	# Header: 16 bits, Payload: Length in bytes is specified in header
 	if 2 > len(pdu_and_crc_bytes):
@@ -130,7 +154,7 @@ def decode_ble_packet(bits, channel_i):
 	pdu_header_bytes = pdu_and_crc_bytes[0:2]
 	print(f"pdu_header_bytes: {' '.join([hex(n) for n in pdu_header_bytes])}")
 	pdu_header_int = bytes_to_int(pdu_header_bytes)
-	pdu_type = pdu_header_int & 0xF #4 bits
+	pdu_type = pdu_header_int & 0xF# 4 bits
 	extra_info["pdu_type"] = pdu_type
 	if pdu_type in PDU_TYPES:
 		extra_info["pdu_type_str"] = PDU_TYPES[pdu_type]
@@ -161,7 +185,12 @@ def main():
 	data = load_and_plot.load_iq(FILE_NAME)
 	freq = misc_analysis.instantaneous_frequency(data, SAMPLE_RATE)
 	(bits, bin_offset, samples_per_symbol) = extract_bits.extract_binary(freq, SAMPLE_RATE)
-	print(f"\nPacket decode result: {str(decode_ble_packet(bits, CHANNEL_INDEX))}")
+	(progress_code, extra_info) = decode_ble_packet(bits, CHANNEL_INDEX)
+	print(f"Progress code: {progress_code}")
+	print(f"\nPacket decode result: {str(extra_info)}")
+	if "pdu_and_crc_bytes" in extra_info:
+		print(f"pdu_and_crc_bytes: {' '.join([hex(n) for n in extra_info['pdu_and_crc_bytes']])}")
+		print(f"pdu_and_crc_bytes (String): {''.join([chr(n) for n in extra_info['pdu_and_crc_bytes']])}")
 
 if __name__ == "__main__":
 	main()
