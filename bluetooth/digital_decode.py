@@ -12,12 +12,21 @@ ADVERT_ACCESS_ADDRESS = 0x8E89BED6
 PDU_TYPES = {0: "ADV_IND", 1: "ADV_DIRECT_IND", 2: "ADV_NONCONN_IND", 3: "SCAN_REQ/AUX_SCAN_REQ",
 	4: "SCAN_RSP", 5: "CONNECT_IND/AUX_CONNECT_REQ", 6: "ADV_SCAN_IND"}
 
+# Little-endian
 # Return: int
 def bits_to_int(bits):
 	sum = 0
 	for (bit_i, bit) in enumerate(bits):
 		if bit:
 			sum += 1 << bit_i
+	return sum
+
+# Little-endian
+# Return: int
+def bytes_to_int(bytes_):
+	sum = 0
+	for (byte_i, byte_) in enumerate(bytes_):
+		sum += (byte_ & 0xFF) << (byte_i * 8)
 	return sum
 
 # https://github.com/tapeout/ble-baseband/blob/master/doc/whitening.md
@@ -32,6 +41,7 @@ class WhiteningFilter:
 			out.append((bit_intified ^ ((self.n >> 6) & 1)) == 1)
 			self.shift()
 		return out
+	# Little-endian
 	def shift(self):
 		old_bit_6 = (self.n >> 6) & 1
 		self.n = self.n << 1
@@ -49,31 +59,31 @@ def test_whitener(channel_i):
 
 # https://academy.nordicsemi.com/courses/bluetooth-low-energy-fundamentals/lessons/lesson-2-bluetooth-le-advertising/topic/advertisement-packet/
 # Returns: (length in bits, success, type, data)
-def decode_advertisement_data_structure(bits):
+def decode_advertisement_data_structure(bytes_):
 	parse_i = 0
-	if 16 > len(bits):# Need room for length and type
+	if 2 > len(bytes_):# Need room for length and type
 		return (16, False, None, None)
-	ad_length = bits_to_int(bits[0:8])
+	ad_length = bytes_[0]
 	# TODO
-	return (16, False, None, None)
+	return (2, False, None, None)
 
-def decode_advertisement_pdu_payload(bits, pdu_type: int):
+def decode_advertisement_pdu_payload(bytes_, pdu_type: int):
 	out = {}
 	parse_i = 0
-	if 48 > len(bits):
+	if 6 > len(bytes_):
 		return out
-	out["bt_address"] = bits_to_int(bits[0:48])
-	parse_i = 48
+	out["bt_address"] = bytes_to_int(bytes_[0:6])
+	parse_i = 6
 	# AdvData
 	if pdu_type == 1:# ADV_DIRECT_IND
 		return out
 	advertisement_data_structures = []# (type, data)
-	while parse_i < len(bits):
-		(length_bits, success, ad_type, ad_data) = decode_advertisement_data_structure(bits[parse_i:])
+	while parse_i < len(bytes_):
+		(length_bytes, success, ad_type, ad_data) = decode_advertisement_data_structure(bytes_[parse_i:])
 		if not success:
 			break
 		advertisement_data_structures.append((ad_type, ad_data))
-		parse_i += length_bits
+		parse_i += length_bytes
 	out["advertisement_data_structures"] = advertisement_data_structures
 	return out
 
@@ -103,39 +113,47 @@ def decode_ble_packet(bits, channel_i):
 	extra_info["preamble_start_bit_i"] = parse_i
 	parse_i += 40# Set to end of access address
 	progress_code = 1
-	#print("Found match for preamble + access address")
-	# Next is the BLE Advertising channel PDU (protocal data unit)
-	# Whitening is applied to the entire PDU. The CRC is not part of the PDU so it is not whitened
-	# Header: 16 bits, Payload: Length in bytes is specified in header
+	# Now that start sequence has been found, convert everything now on to bytes to make things easier
+	len_pdu_and_crc_bytes = (len(bits) - parse_i) // 8
+	pdu_and_crc_bits = bits[parse_i:parse_i + (len_pdu_and_crc_bytes * 8)]# Make sure its length is a multiple of 8
+	# Whitening is applied to the entire PDU + CRC, so de-whiten everything
 	whitener = WhiteningFilter(channel_i)
-	pdu_header_end_i = parse_i+16
-	if pdu_header_end_i > len(bits):
+	pdu_and_crc_bits_dewhitened = whitener.process_bits(pdu_and_crc_bits)
+	pdu_and_crc_bytes = [bits_to_int(pdu_and_crc_bits_dewhitened[i*8:(i+1)*8]) for i in range(len_pdu_and_crc_bytes)]
+	print(f"pdu_and_crc_bytes: {' '.join([hex(n) for n in pdu_and_crc_bytes])}")
+	print(f"pdu_and_crc_bytes (String): {''.join([chr(n) for n in pdu_and_crc_bytes])}")
+	# Next is the BLE Advertising channel PDU (protocal data unit)
+	# Header: 16 bits, Payload: Length in bytes is specified in header
+	if 2 > len(pdu_and_crc_bytes):
 		return (progress_code, extra_info)
 	progress_code = 2
-	pdu_header = whitener.process_bits(bits[parse_i:pdu_header_end_i])
-	pdu_type = bits_to_int(pdu_header[0:4])
+	pdu_header_bytes = pdu_and_crc_bytes[0:2]
+	print(f"pdu_header_bytes: {' '.join([hex(n) for n in pdu_header_bytes])}")
+	pdu_header_int = bytes_to_int(pdu_header_bytes)
+	pdu_type = pdu_header_int & 0xF #4 bits
 	extra_info["pdu_type"] = pdu_type
 	if pdu_type in PDU_TYPES:
 		extra_info["pdu_type_str"] = PDU_TYPES[pdu_type]
-	payload_len = bits_to_int(pdu_header[8:16])
+	payload_len = pdu_header_int >> 8 & 0xFF
 	extra_info["payload_len_bytes"] = payload_len
 	#print(f"Payload len: {payload_len}")
-	parse_i = pdu_header_end_i
+	parse_i = 2
 	# PDU Payload
-	payload_end_i = parse_i+(payload_len*8)
-	if payload_end_i > len(bits):
+	payload_end_i = parse_i+payload_len
+	if payload_end_i > len(pdu_and_crc_bytes):
 		return (progress_code, extra_info)
 	progress_code = 3
-	payload = whitener.process_bits(bits[parse_i:payload_end_i])
-	extra_info |= decode_advertisement_pdu_payload(payload, pdu_type)
+	payload_bytes = pdu_and_crc_bytes[parse_i:payload_end_i]
+	print(f"payload_bytes: {' '.join([hex(n) for n in payload_bytes])}")
+	extra_info |= decode_advertisement_pdu_payload(payload_bytes, pdu_type)
 	parse_i = payload_end_i
 	# CRC (Checksum)
-	crc_end_i = parse_i+24
-	if crc_end_i > len(bits):
+	crc_end_i = parse_i+3
+	if crc_end_i > len(pdu_and_crc_bytes):
 		return (progress_code, extra_info)
 	progress_code = 4
-	crc = bits[parse_i:crc_end_i]
-
+	crc = bytes_to_int(pdu_and_crc_bytes[parse_i:crc_end_i])
+	# TODO: Check CRC
 	# Done
 	return (progress_code, extra_info)
 
@@ -143,7 +161,7 @@ def main():
 	data = load_and_plot.load_iq(FILE_NAME)
 	freq = misc_analysis.instantaneous_frequency(data, SAMPLE_RATE)
 	(bits, bin_offset, samples_per_symbol) = extract_bits.extract_binary(freq, SAMPLE_RATE)
-	print(f"Packet decode result: {str(decode_ble_packet(bits, CHANNEL_INDEX))}")
+	print(f"\nPacket decode result: {str(decode_ble_packet(bits, CHANNEL_INDEX))}")
 
 if __name__ == "__main__":
 	main()
