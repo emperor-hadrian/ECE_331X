@@ -63,8 +63,9 @@ def init_sdr():
 	sdr.gain_control_mode = "slow_attack"
 	sdr.rx_hardwaregain = 40
 	sdr.rx_lo = int(RX_LO)
+	return sdr
 
-def find_signals(try_decode=False, repeat=False, save=False):
+def find_signals(try_decode=True, repeat=True, save=True, plot=True):
 	sdr = init_sdr()
 	print("SDR Setup")
 	print("Looking for signals")
@@ -75,17 +76,21 @@ def find_signals(try_decode=False, repeat=False, save=False):
 		data = None
 		progress_code = None
 		extra_info = None
+		freq = None
+		bin_offset = None
+		samples_per_symbol = None
+		bits = None
 		while True:# Look for signals until find one
 			data_untrimmed = sdr.rx()
 			result = detect_ble(data_untrimmed)
 			if result != None:
 				start_index = max(0, result[0]-SAVE_SAMPLE_MARGIN_BEFORE_AFTER)
-				end_index_exclusive = min(len(data), result[1]+SAVE_SAMPLE_MARGIN_BEFORE_AFTER)
+				end_index_exclusive = min(len(data_untrimmed), result[1]+SAVE_SAMPLE_MARGIN_BEFORE_AFTER)
 				data = data_untrimmed[start_index:end_index_exclusive]
 				if try_decode:
 					freq = misc_analysis.instantaneous_frequency(data, SAMPLE_RATE)
-					(bits, _, _) = extract_bits.extract_binary(freq, SAMPLE_RATE)
-					(progress_code, extra_info) = decode_ble_packet(bits, CHANNEL_INDEX)
+					(bits, bin_offset, samples_per_symbol) = extract_bits.extract_binary(freq, SAMPLE_RATE)
+					(progress_code, extra_info) = digital_decode.decode_ble_packet(bits, CHANNEL_INDEX)
 					if progress_code >= 1:
 						print(f"Progress code: {progress_code}")
 						print(f"pdu_and_crc_bytes (String): {''.join([chr(n) for n in extra_info['pdu_and_crc_bytes']])}")
@@ -101,10 +106,14 @@ def find_signals(try_decode=False, repeat=False, save=False):
 					f.write(f"{str(sample.real)},{str(sample.imag)}\n")
 		print(f"Signal recording at {SAMPLE_RATE} S/s with {len(data)} samples saved to {FILE_NAME}")
 		# Plot
-		#load_and_plot.plot_mag_db(data)
+		if plot:
+			if try_decode:
+				extract_bits.plot_freq_with_bits(freq, bits, bin_offset, samples_per_symbol)
+			else:
+				load_and_plot.plot_freq(freq)
 
 def main():
-	find_signals(True, True)
+	find_signals(try_decode=True, repeat=True, save=True, plot=True)
 
 if __name__ == "__main__":
-	main(try_decode=True, repeat=True, save=False)
+	main()
