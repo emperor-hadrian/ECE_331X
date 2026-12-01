@@ -104,7 +104,7 @@ def find_signals(try_decode=True, repeat=True, save=True, plot=True):
 				f.write("")
 				for sample in data:
 					f.write(f"{str(sample.real)},{str(sample.imag)}\n")
-		print(f"Signal recording at {SAMPLE_RATE} S/s with {len(data)} samples saved to {FILE_NAME}")
+			print(f"Signal recording at {SAMPLE_RATE} S/s with {len(data)} samples saved to {FILE_NAME}")
 		# Plot
 		if plot:
 			if try_decode:
