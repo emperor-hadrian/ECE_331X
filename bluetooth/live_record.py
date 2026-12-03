@@ -109,6 +109,7 @@ def find_signals(try_decode=True, repeat=True, save=True, plot=True):
 			print(f"Signal recording at {SAMPLE_RATE} S/s with {len(data)} samples saved to {get_file_path()}")
 		# Plot
 		if plot:
+			print("If the signal looks good, go to the terminal and hit Ctrl-C to kill, closing the matplotlib windows will continue the program and probably overwrite the file.")
 			load_and_plot.plot_mag_db(data)
 			if try_decode:
 				extract_bits.plot_freq_with_bits(freq, bits, bin_offset, samples_per_symbol)
