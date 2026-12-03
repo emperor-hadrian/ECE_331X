@@ -69,7 +69,7 @@ def plot_freq_with_bits(inst_freq, bits, bin_offset, samples_per_symbol, title="
 	plt.show()
 
 def main():
-	data = load_and_plot.load_iq(FILE_NAME)
+	data = load_and_plot.load_iq(get_file_path())
 	freq = misc_analysis.instantaneous_frequency(data, SAMPLE_RATE)
 	(bits, bin_offset, samples_per_symbol) = extract_binary(freq, SAMPLE_RATE)
 	plot_freq_with_bits(freq, bits, bin_offset, samples_per_symbol)

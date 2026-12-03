@@ -36,7 +36,7 @@ def plot_freq(data, title="Received Signal Frequency"):
 	plt.show()
 
 def main():
-	data = load_iq(FILE_NAME)
+	data = load_iq(get_file_path())
 	plot_mag_db(data)
 	freq = misc_analysis.instantaneous_frequency(data, SAMPLE_RATE)
 	plot_freq(freq)

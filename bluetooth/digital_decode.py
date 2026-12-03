@@ -52,9 +52,22 @@ class WhiteningFilter:
 		new_bit_4 = ((self.n >> 4) & 1) ^ old_bit_6
 		self.n = (self.n & 0b1101111) | (new_bit_4 << 4)
 
+# Both arguments are lists of booleans
 # https://stackoverflow.com/questions/47839469/crc-bluetooth-low-energy-4-2
-def crc():
-	return 0# TODO
+def generate_crc(payload_to_check, dividing_code):
+	assert(dividing_code[-1])# MSB Must be 1
+	payload_start_i = len(payload_to_check)-len(payload_to_check)-1
+	current_remainder = payload_to_check[payload_start_i:]
+	while payload_start_i > 0:
+		new_remainder = [a ^ b for (a.b) in zip(current_remainder, dividing_code)]
+		step_over_n = 0
+		while (not new_remainder[-(1+step_over_n)]) and step_over_n <= len(new_remainder):
+			step_over_n += 1
+		# Check if all zeros
+		if step_over_n > len(new_remainder):
+			return new_remainder# TODO: Check if this is correct
+		# TODO
+	return current_remainder# TODO
 
 class WhiteningFilter:
 	def __init__(self, channel_i: int):
@@ -182,7 +195,7 @@ def decode_ble_packet(bits, channel_i):
 	return (progress_code, extra_info)
 
 def main():
-	data = load_and_plot.load_iq(FILE_NAME)
+	data = load_and_plot.load_iq(get_file_path())
 	freq = misc_analysis.instantaneous_frequency(data, SAMPLE_RATE)
 	(bits, bin_offset, samples_per_symbol) = extract_bits.extract_binary(freq, SAMPLE_RATE)
 	(progress_code, extra_info) = decode_ble_packet(bits, CHANNEL_INDEX)

@@ -1,6 +1,6 @@
 # Tests how far the frequency can be offset while still having the same bit reading as the original
 # This program does not include actually recieving data,
-# it assumes there is a pre-recorded signal stored with the name given by constants.FILE_NAME
+# it assumes there is a pre-recorded signal stored with the name given by constants.get_file_path()
 
 from math import *
 from constants import *
@@ -35,7 +35,7 @@ def example_detune_retune_using_freq_shift(original_iq):
 
 def main():
 	# Load test data
-	original_iq_data = load_and_plot.load_iq(FILE_NAME)
+	original_iq_data = load_and_plot.load_iq(get_file_path())
 	original_freq = misc_analysis.instantaneous_frequency(original_iq_data, SAMPLE_RATE)
 	original_bits = extract_bits.extract_binary(original_freq, SAMPLE_RATE)[0]
 	# Detune demo

@@ -2,10 +2,10 @@
 # Meant to find a BLE signal and save a recording which can be used for later tests
 # A burst lasts about 300us (https://rfessentials.com/resources/rf-glossary/ble-advertising/)
 
+import sys
 import adi
 import numpy as np
 import matplotlib.pyplot as plt
-from scipy import signal
 from math import *
 from constants import *
 import load_and_plot
@@ -13,8 +13,10 @@ import extract_bits
 import digital_decode
 import misc_analysis
 
-SIGNAL_AVG_ABOVE_NOISE_DB = 30# How much above noise floor to be considered the start of a signal
-SAVE_SAMPLE_MARGIN_BEFORE_AFTER = 1000# Include noise before and after signal
+SIGNAL_AVG_DB = 25# How much above noise floor to be considered the start of a signal
+RX_HARDWARE_GAIN = 30# Increae of signal very weak and resolution is bad. Decrease if signal is clipping (about 35 dB)
+SAVE_SAMPLE_MARGIN_BEFORE_AFTER = 300# Include noise before and after signal. Increase to be sure signal doesn't get cut off
+DETECTION_WINDOW_SIZE_SAMPLES = 100# Average power for N samples must be above noise floor
 
 def db(x):
 	try:
@@ -39,11 +41,11 @@ def detect_ble(data):
 			lowest_avg_db = avg_db
 		assert(lowest_avg_db != None)
 		# Find start
-		if avg_db >= lowest_avg_db + SIGNAL_AVG_ABOVE_NOISE_DB and not currently_in_signal:
+		if avg_db >= SIGNAL_AVG_DB and not currently_in_signal:
 			signal_start_i = start_i
 			currently_in_signal = True
 		# Find end
-		if avg_db < lowest_avg_db + SIGNAL_AVG_ABOVE_NOISE_DB and currently_in_signal:
+		if avg_db < SIGNAL_AVG_DB and currently_in_signal:
 			signal_end_i = start_i
 			currently_in_signal = False
 			break
@@ -61,7 +63,7 @@ def init_sdr():
 	sdr.rx_rf_bandwidth = int(RX_RF_BANDWIDTH)
 	sdr.rx_buffer_size = RX_BUFFER_SIZE
 	sdr.gain_control_mode = "slow_attack"
-	sdr.rx_hardwaregain = 40
+	sdr.rx_hardwaregain = RX_HARDWARE_GAIN
 	sdr.rx_lo = int(RX_LO)
 	return sdr
 
@@ -100,13 +102,14 @@ def find_signals(try_decode=True, repeat=True, save=True, plot=True):
 		print("Signal found")
 		# Save
 		if save:
-			with open(FILE_NAME, "w") as f:
+			with open(get_file_path(), "w") as f:
 				f.write("")
 				for sample in data:
 					f.write(f"{str(sample.real)},{str(sample.imag)}\n")
-			print(f"Signal recording at {SAMPLE_RATE} S/s with {len(data)} samples saved to {FILE_NAME}")
+			print(f"Signal recording at {SAMPLE_RATE} S/s with {len(data)} samples saved to {get_file_path()}")
 		# Plot
 		if plot:
+			load_and_plot.plot_mag_db(data)
 			if try_decode:
 				extract_bits.plot_freq_with_bits(freq, bits, bin_offset, samples_per_symbol)
 			else:

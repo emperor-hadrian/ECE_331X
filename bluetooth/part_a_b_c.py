@@ -139,7 +139,7 @@ def analyze(baseline_data):
 		print("Below zero:", round(below, 2), "%")
 
 def main():
-	data = load_and_plot.load_iq(FILE_NAME)
+	data = load_and_plot.load_iq(get_file_path())
 	analyze(data)
 
 if __name__ == "__main__":
